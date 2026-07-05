@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bersih Laundry — Dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<div class="navbar">
+  <div class="brand"><span class="logo-bubble">🫧</span> Bersih Laundry</div>
+  <nav>
+    <a href="index.html">Beranda</a>
+    <a href="pesanan.html">Pesanan</a>
+    <a href="pelanggan.html">Pelanggan</a>
+    <a href="layanan.html">Layanan</a>
+    <a href="#" onclick="logout(); return false;">Logout</a>
+  </nav>
+</div>
+
+<div class="page-wrap">
+
+  <div class="hero">
+    <div>
+      <h1>Selamat datang di Bersih Laundry 👋</h1>
+      <p>Kelola pesanan, pelanggan, dan layanan laundry Anda dengan mudah dari satu tempat. Cepat, rapi, dan selalu bersih.</p>
+      <div style="margin-top:18px; display:flex; gap:10px;">
+        <a href="pesanan.html" class="btn btn-on-hero">+ Buat Pesanan Baru</a>
+        <a href="pelanggan.html" class="btn" style="background:rgba(255,255,255,0.15); color:white;">Kelola Pelanggan</a>
+      </div>
+    </div>
+  </div>
+
+  <div class="stat-grid" id="statGrid">
+    <div class="stat-card">
+      <div class="stat-icon icon-blue">👥</div>
+      <div class="stat-value" id="statCustomers">-</div>
+      <div class="stat-label">Total Pelanggan</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon icon-teal">🧺</div>
+      <div class="stat-value" id="statOrders">-</div>
+      <div class="stat-label">Total Pesanan</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon icon-orange">⏳</div>
+      <div class="stat-value" id="statProgress">-</div>
+      <div class="stat-label">Sedang Diproses</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon icon-green">💰</div>
+      <div class="stat-value" id="statRevenue">-</div>
+      <div class="stat-label">Pendapatan Terbayar</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">
+      Pesanan Terbaru
+      <a href="pesanan.html" class="btn btn-ghost btn-sm">Lihat Semua →</a>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Kode</th>
+            <th>Pelanggan</th>
+            <th>Layanan</th>
+            <th>Berat</th>
+            <th>Total</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody id="recentOrdersBody">
+          <tr class="empty-row"><td colspan="6">Memuat data...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+</div>
+
+<footer class="site-footer">Bersih Laundry — dibangun dengan Quarkus &amp; Java</footer>
+<div id="toast"></div>
+
+<script src="js/api.js"></script>
+
+<script>
+
+// =====================
+// CEK LOGIN
+// =====================
+async function cekLogin() {
+    const response = await fetch("/api/auth/check", {
+        credentials: "include"
+    });
+
+    if (!response.ok) {
+        window.location.href = "login.html";
+        return false;
+    }
+
+    return true;
+}
+
+// =====================
+// LOGOUT
+// =====================
+async function logout() {
+    try {
+        await fetch("/api/auth/logout", {
+            method: "POST",
+            credentials: "include"
+        });
+    } catch (err) {
+        // tetap redirect walau request gagal
+    }
+
+    window.location.href = "login.html";
+}
+
+// =====================
+// LOAD DASHBOARD
+// =====================
+async function loadDashboard() {
+
+    try {
+        const summary = await api.get('/dashboard/summary');
+
+        document.getElementById('statCustomers').textContent = summary.totalCustomers;
+        document.getElementById('statOrders').textContent = summary.totalOrders;
+        document.getElementById('statProgress').textContent = summary.ordersInProgress;
+        document.getElementById('statRevenue').textContent = formatCurrency(summary.totalRevenue);
+
+    } catch (err) {
+        showToast(err.message, 'error');
+    }
+
+    try {
+        const orders = await api.get('/orders');
+        const body = document.getElementById('recentOrdersBody');
+
+        const recent = orders.slice(0, 6);
+
+        if (recent.length === 0) {
+            body.innerHTML = '<tr class="empty-row"><td colspan="6">Belum ada pesanan.</td></tr>';
+            return;
+        }
+
+        body.innerHTML = recent.map(o => `
+            <tr>
+                <td><strong>${escapeHtml(o.orderCode)}</strong></td>
+                <td>${escapeHtml(o.customer?.name || '-')}</td>
+                <td>${escapeHtml(o.service?.name || '-')}</td>
+                <td>${o.weightKg} kg</td>
+                <td>${formatCurrency(o.totalPrice)}</td>
+                <td><span class="badge badge-${o.status}">${statusLabel(o.status)}</span></td>
+            </tr>
+        `).join('');
+
+    } catch (err) {
+        showToast(err.message, 'error');
+    }
+}
+
+// =====================
+// START APP
+// =====================
+(async () => {
+
+    const login = await cekLogin();
+
+    if (login) {
+        await loadDashboard();
+    }
+
+})();
+
+</script>
+</body>
+</html>

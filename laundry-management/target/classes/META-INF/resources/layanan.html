@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bersih Laundry — Layanan</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<div class="navbar">
+  <div class="brand"><span class="logo-bubble">🫧</span> Bersih Laundry</div>
+  <nav>
+    <a href="index.html">Beranda</a>
+    <a href="pesanan.html">Pesanan</a>
+    <a href="pelanggan.html">Pelanggan</a>
+    <a href="layanan.html">Layanan</a>
+  </nav>
+</div>
+
+<div class="page-wrap">
+  <div class="page-header">
+    <h1>Layanan Laundry</h1>
+    <p>Atur jenis layanan dan harga per kilogram yang ditawarkan.</p>
+  </div>
+
+  <div class="card">
+    <div class="card-title" id="formTitle">Tambah Layanan Baru</div>
+    <form id="serviceForm">
+      <input type="hidden" id="serviceId">
+      <div class="form-grid">
+        <div class="field">
+          <label>Nama Layanan</label>
+          <input type="text" id="name" required placeholder="Contoh: Cuci Setrika Reguler">
+        </div>
+        <div class="field">
+          <label>Harga per Kg (Rp)</label>
+          <input type="number" id="pricePerKg" required min="1" step="500" placeholder="12000">
+        </div>
+        <div class="field">
+          <label>Estimasi Pengerjaan (hari)</label>
+          <input type="number" id="estimatedDays" required min="1" placeholder="3">
+        </div>
+        <div class="field">
+          <label>Status</label>
+          <select id="active">
+            <option value="true">Aktif</option>
+            <option value="false">Nonaktif</option>
+          </select>
+        </div>
+        <div class="field full">
+          <label>Deskripsi</label>
+          <input type="text" id="description" placeholder="Contoh: Cuci, kering, dan disetrika rapi">
+        </div>
+      </div>
+      <div class="form-actions">
+        <button type="submit" class="btn btn-primary" id="submitBtn">Simpan Layanan</button>
+        <button type="button" class="btn btn-ghost" id="cancelEditBtn" style="display:none;">Batal Edit</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="card">
+    <div class="card-title">Daftar Layanan</div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Nama Layanan</th>
+            <th>Deskripsi</th>
+            <th>Harga/Kg</th>
+            <th>Estimasi</th>
+            <th>Status</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody id="serviceBody">
+          <tr class="empty-row"><td colspan="6">Memuat data...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<footer class="site-footer">Bersih Laundry — dibangun dengan Quarkus &amp; Java</footer>
+<div id="toast"></div>
+
+<script src="js/api.js"></script>
+<script>
+let services = [];
+
+function renderTable() {
+  const body = document.getElementById('serviceBody');
+  if (services.length === 0) {
+    body.innerHTML = '<tr class="empty-row"><td colspan="6">Belum ada layanan.</td></tr>';
+    return;
+  }
+  body.innerHTML = services.map(s => `
+    <tr>
+      <td><strong>${escapeHtml(s.name)}</strong></td>
+      <td class="muted">${escapeHtml(s.description || '-')}</td>
+      <td>${formatCurrency(s.pricePerKg)}</td>
+      <td>${s.estimatedDays} hari</td>
+      <td><span class="badge ${s.active ? 'badge-SIAP_DIAMBIL' : 'badge-DIBATALKAN'}">${s.active ? 'Aktif' : 'Nonaktif'}</span></td>
+      <td style="text-align:right; white-space:nowrap;">
+        <button class="btn btn-ghost btn-sm" onclick="editService(${s.id})">Ubah</button>
+        <button class="btn btn-danger btn-sm" onclick="deleteService(${s.id})">Hapus</button>
+      </td>
+    </tr>
+  `).join('');
+}
+
+async function loadServices() {
+  try {
+    services = await api.get('/services');
+    renderTable();
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+function editService(id) {
+  const s = services.find(x => x.id === id);
+  if (!s) return;
+  document.getElementById('serviceId').value = s.id;
+  document.getElementById('name').value = s.name;
+  document.getElementById('pricePerKg').value = s.pricePerKg;
+  document.getElementById('estimatedDays').value = s.estimatedDays;
+  document.getElementById('active').value = String(s.active);
+  document.getElementById('description').value = s.description || '';
+  document.getElementById('formTitle').textContent = 'Ubah Layanan';
+  document.getElementById('submitBtn').textContent = 'Simpan Perubahan';
+  document.getElementById('cancelEditBtn').style.display = 'inline-flex';
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function resetForm() {
+  document.getElementById('serviceForm').reset();
+  document.getElementById('serviceId').value = '';
+  document.getElementById('formTitle').textContent = 'Tambah Layanan Baru';
+  document.getElementById('submitBtn').textContent = 'Simpan Layanan';
+  document.getElementById('cancelEditBtn').style.display = 'none';
+}
+
+document.getElementById('cancelEditBtn').addEventListener('click', resetForm);
+
+document.getElementById('serviceForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const id = document.getElementById('serviceId').value;
+  const payload = {
+    name: document.getElementById('name').value.trim(),
+    description: document.getElementById('description').value.trim(),
+    pricePerKg: parseFloat(document.getElementById('pricePerKg').value),
+    estimatedDays: parseInt(document.getElementById('estimatedDays').value, 10),
+    active: document.getElementById('active').value === 'true',
+  };
+  try {
+    if (id) {
+      await api.put(`/services/${id}`, payload);
+      showToast('Layanan berhasil diperbarui', 'success');
+    } else {
+      await api.post('/services', payload);
+      showToast('Layanan baru berhasil ditambahkan', 'success');
+    }
+    resetForm();
+    loadServices();
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+});
+
+async function deleteService(id) {
+  if (!confirm('Hapus layanan ini?')) return;
+  try {
+    await api.del(`/services/${id}`);
+    showToast('Layanan berhasil dihapus', 'success');
+    loadServices();
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+loadServices();
+</script>
+</body>
+</html>

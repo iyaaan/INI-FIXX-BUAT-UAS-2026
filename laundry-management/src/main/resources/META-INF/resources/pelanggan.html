@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bersih Laundry — Pelanggan</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<div class="navbar">
+  <div class="brand"><span class="logo-bubble">🫧</span> Bersih Laundry</div>
+  <nav>
+    <a href="index.html">Beranda</a>
+    <a href="pesanan.html">Pesanan</a>
+    <a href="pelanggan.html">Pelanggan</a>
+    <a href="layanan.html">Layanan</a>
+  </nav>
+</div>
+
+<div class="page-wrap">
+  <div class="page-header">
+    <h1>Data Pelanggan</h1>
+    <p>Tambah, ubah, dan cari data pelanggan laundry Anda.</p>
+  </div>
+
+  <div class="card">
+    <div class="card-title" id="formTitle">Tambah Pelanggan Baru</div>
+    <form id="customerForm">
+      <input type="hidden" id="customerId">
+      <div class="form-grid">
+        <div class="field">
+          <label>Nama Pelanggan</label>
+          <input type="text" id="name" required placeholder="Contoh: Budi Santoso">
+        </div>
+        <div class="field">
+          <label>Nomor Telepon</label>
+          <input type="text" id="phone" required placeholder="Contoh: 081234567890">
+        </div>
+        <div class="field full">
+          <label>Alamat</label>
+          <input type="text" id="address" placeholder="Contoh: Jl. Merdeka No. 10, Bandung">
+        </div>
+      </div>
+      <div class="form-actions">
+        <button type="submit" class="btn btn-primary" id="submitBtn">Simpan Pelanggan</button>
+        <button type="button" class="btn btn-ghost" id="cancelEditBtn" style="display:none;">Batal Edit</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="card">
+    <div class="section-toolbar">
+      <div class="card-title" style="margin-bottom:0;">Daftar Pelanggan</div>
+      <input type="text" class="search-input" id="searchInput" placeholder="Cari nama atau nomor telepon...">
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Nama</th>
+            <th>Telepon</th>
+            <th>Alamat</th>
+            <th>Terdaftar</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody id="customerBody">
+          <tr class="empty-row"><td colspan="5">Memuat data...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<footer class="site-footer">Bersih Laundry — dibangun dengan Quarkus &amp; Java</footer>
+<div id="toast"></div>
+
+<script src="js/api.js"></script>
+<script>
+let customers = [];
+
+function renderTable(list) {
+  const body = document.getElementById('customerBody');
+  if (list.length === 0) {
+    body.innerHTML = '<tr class="empty-row"><td colspan="5">Tidak ada data pelanggan.</td></tr>';
+    return;
+  }
+  body.innerHTML = list.map(c => `
+    <tr>
+      <td><strong>${escapeHtml(c.name)}</strong></td>
+      <td>${escapeHtml(c.phone)}</td>
+      <td class="muted">${escapeHtml(c.address || '-')}</td>
+      <td class="muted">${formatDate(c.createdAt)}</td>
+      <td style="text-align:right; white-space:nowrap;">
+        <button class="btn btn-ghost btn-sm" onclick="editCustomer(${c.id})">Ubah</button>
+        <button class="btn btn-danger btn-sm" onclick="deleteCustomer(${c.id})">Hapus</button>
+      </td>
+    </tr>
+  `).join('');
+}
+
+async function loadCustomers() {
+  try {
+    customers = await api.get('/customers');
+    renderTable(customers);
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+function editCustomer(id) {
+  const c = customers.find(x => x.id === id);
+  if (!c) return;
+  document.getElementById('customerId').value = c.id;
+  document.getElementById('name').value = c.name;
+  document.getElementById('phone').value = c.phone;
+  document.getElementById('address').value = c.address || '';
+  document.getElementById('formTitle').textContent = 'Ubah Data Pelanggan';
+  document.getElementById('submitBtn').textContent = 'Simpan Perubahan';
+  document.getElementById('cancelEditBtn').style.display = 'inline-flex';
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function resetForm() {
+  document.getElementById('customerForm').reset();
+  document.getElementById('customerId').value = '';
+  document.getElementById('formTitle').textContent = 'Tambah Pelanggan Baru';
+  document.getElementById('submitBtn').textContent = 'Simpan Pelanggan';
+  document.getElementById('cancelEditBtn').style.display = 'none';
+}
+
+document.getElementById('cancelEditBtn').addEventListener('click', resetForm);
+
+document.getElementById('customerForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const id = document.getElementById('customerId').value;
+  const payload = {
+    name: document.getElementById('name').value.trim(),
+    phone: document.getElementById('phone').value.trim(),
+    address: document.getElementById('address').value.trim(),
+  };
+  try {
+    if (id) {
+      await api.put(`/customers/${id}`, payload);
+      showToast('Data pelanggan berhasil diperbarui', 'success');
+    } else {
+      await api.post('/customers', payload);
+      showToast('Pelanggan baru berhasil ditambahkan', 'success');
+    }
+    resetForm();
+    loadCustomers();
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+});
+
+async function deleteCustomer(id) {
+  if (!confirm('Hapus pelanggan ini? Data pesanan terkait mungkin akan terpengaruh.')) return;
+  try {
+    await api.del(`/customers/${id}`);
+    showToast('Pelanggan berhasil dihapus', 'success');
+    loadCustomers();
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+document.getElementById('searchInput').addEventListener('input', (e) => {
+  const q = e.target.value.toLowerCase();
+  renderTable(customers.filter(c =>
+    c.name.toLowerCase().includes(q) || (c.phone || '').includes(q)
+  ));
+});
+
+loadCustomers();
+</script>
+</body>
+</html>

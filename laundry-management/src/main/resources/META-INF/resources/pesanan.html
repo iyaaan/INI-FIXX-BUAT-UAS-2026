@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bersih Laundry — Pesanan</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<div class="navbar">
+  <div class="brand"><span class="logo-bubble">🫧</span> Bersih Laundry</div>
+  <nav>
+    <a href="index.html">Beranda</a>
+    <a href="pesanan.html">Pesanan</a>
+    <a href="pelanggan.html">Pelanggan</a>
+    <a href="layanan.html">Layanan</a>
+  </nav>
+</div>
+
+<div class="page-wrap">
+  <div class="page-header">
+    <h1>Pesanan Laundry</h1>
+    <p>Buat pesanan baru dan pantau status cucian pelanggan.</p>
+  </div>
+
+  <div class="card">
+    <div class="card-title">Buat Pesanan Baru</div>
+    <form id="orderForm">
+      <div class="form-grid">
+        <div class="field">
+          <label>Pelanggan</label>
+          <select id="customerId" required>
+            <option value="">Pilih pelanggan...</option>
+          </select>
+          <div class="hint">Belum ada di daftar? <a href="pelanggan.html">Tambah pelanggan baru</a>.</div>
+        </div>
+        <div class="field">
+          <label>Layanan</label>
+          <select id="serviceId" required>
+            <option value="">Pilih layanan...</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Berat (kg)</label>
+          <input type="number" id="weightKg" required min="0.1" step="0.1" placeholder="Contoh: 3.5">
+        </div>
+        <div class="field">
+          <label>Estimasi Total</label>
+          <input type="text" id="estimatedTotal" disabled placeholder="Rp0">
+        </div>
+        <div class="field full">
+          <label>Catatan (opsional)</label>
+          <input type="text" id="notes" placeholder="Contoh: jangan pakai pewangi, ada baju luntur, dll.">
+        </div>
+      </div>
+      <div class="form-actions">
+        <button type="submit" class="btn btn-accent">+ Buat Pesanan</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="card">
+    <div class="section-toolbar">
+      <div class="card-title" style="margin-bottom:0;">Daftar Pesanan</div>
+      <select id="statusFilter" style="max-width:200px;">
+        <option value="">Semua Status</option>
+        <option value="DITERIMA">Diterima</option>
+        <option value="DICUCI">Dicuci</option>
+        <option value="DIKERINGKAN">Dikeringkan</option>
+        <option value="DISETRIKA">Disetrika</option>
+        <option value="SIAP_DIAMBIL">Siap Diambil</option>
+        <option value="SELESAI">Selesai</option>
+        <option value="DIBATALKAN">Dibatalkan</option>
+      </select>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Kode</th>
+            <th>Pelanggan</th>
+            <th>Layanan</th>
+            <th>Berat</th>
+            <th>Total</th>
+            <th>Estimasi Selesai</th>
+            <th>Status</th>
+            <th>Bayar</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody id="orderBody">
+          <tr class="empty-row"><td colspan="9">Memuat data...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<footer class="site-footer">Bersih Laundry — dibangun dengan Quarkus &amp; Java</footer>
+<div id="toast"></div>
+
+<script src="js/api.js"></script>
+<script>
+let orders = [];
+let customers = [];
+let services = [];
+
+const STATUS_OPTIONS = ['DITERIMA', 'DICUCI', 'DIKERINGKAN', 'DISETRIKA', 'SIAP_DIAMBIL', 'SELESAI', 'DIBATALKAN'];
+
+async function loadOptions() {
+  try {
+    [customers, services] = await Promise.all([api.get('/customers'), api.get('/services?activeOnly=true')]);
+    const customerSelect = document.getElementById('customerId');
+    customerSelect.innerHTML = '<option value="">Pilih pelanggan...</option>' +
+      customers.map(c => `<option value="${c.id}">${escapeHtml(c.name)} (${escapeHtml(c.phone)})</option>`).join('');
+
+    const serviceSelect = document.getElementById('serviceId');
+    serviceSelect.innerHTML = '<option value="">Pilih layanan...</option>' +
+      services.map(s => `<option value="${s.id}" data-price="${s.pricePerKg}">${escapeHtml(s.name)} — ${formatCurrency(s.pricePerKg)}/kg</option>`).join('');
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+function recalcEstimate() {
+  const serviceSelect = document.getElementById('serviceId');
+  const opt = serviceSelect.selectedOptions[0];
+  const price = opt ? parseFloat(opt.dataset.price || 0) : 0;
+  const weight = parseFloat(document.getElementById('weightKg').value || 0);
+  document.getElementById('estimatedTotal').value = formatCurrency(price * weight);
+}
+
+document.getElementById('serviceId').addEventListener('change', recalcEstimate);
+document.getElementById('weightKg').addEventListener('input', recalcEstimate);
+
+function renderOrders(list) {
+  const body = document.getElementById('orderBody');
+  if (list.length === 0) {
+    body.innerHTML = '<tr class="empty-row"><td colspan="9">Belum ada pesanan.</td></tr>';
+    return;
+  }
+  body.innerHTML = list.map(o => `
+    <tr>
+      <td><strong>${escapeHtml(o.orderCode)}</strong><div class="muted">${formatDateTime(o.orderDate)}</div></td>
+      <td>${escapeHtml(o.customer?.name || '-')}</td>
+      <td>${escapeHtml(o.service?.name || '-')}</td>
+      <td>${o.weightKg} kg</td>
+      <td>${formatCurrency(o.totalPrice)}</td>
+      <td>${formatDate(o.estimatedDate)}</td>
+      <td>
+        <select class="status-select" data-id="${o.id}" style="padding:6px 8px; font-size:12.5px;">
+          ${STATUS_OPTIONS.map(s => `<option value="${s}" ${s === o.status ? 'selected' : ''}>${statusLabel(s)}</option>`).join('')}
+        </select>
+      </td>
+      <td>
+        ${o.paid
+          ? `<span class="badge pill-paid">Lunas</span>`
+          : `<button class="btn btn-ghost btn-sm mark-paid-btn" data-id="${o.id}">Tandai Lunas</button>`}
+      </td>
+      <td style="text-align:right;">
+        <button class="btn btn-danger btn-sm delete-order-btn" data-id="${o.id}">Hapus</button>
+      </td>
+    </tr>
+  `).join('');
+
+  body.querySelectorAll('.status-select').forEach(sel => {
+    sel.addEventListener('change', async (e) => {
+      const id = e.target.dataset.id;
+      try {
+        await api.patch(`/orders/${id}/status`, { status: e.target.value });
+        showToast('Status pesanan diperbarui', 'success');
+        loadOrders();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+  });
+
+  body.querySelectorAll('.mark-paid-btn').forEach(btn => {
+    btn.addEventListener('click', async (e) => {
+      const id = e.target.dataset.id;
+      try {
+        await api.patch(`/orders/${id}/paid`);
+        showToast('Pesanan ditandai lunas', 'success');
+        loadOrders();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+  });
+
+  body.querySelectorAll('.delete-order-btn').forEach(btn => {
+    btn.addEventListener('click', async (e) => {
+      if (!confirm('Hapus pesanan ini?')) return;
+      const id = e.target.dataset.id;
+      try {
+        await api.del(`/orders/${id}`);
+        showToast('Pesanan berhasil dihapus', 'success');
+        loadOrders();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+  });
+}
+
+async function loadOrders() {
+  try {
+    const status = document.getElementById('statusFilter').value;
+    orders = await api.get('/orders' + (status ? `?status=${status}` : ''));
+    renderOrders(orders);
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+document.getElementById('statusFilter').addEventListener('change', loadOrders);
+
+document.getElementById('orderForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const payload = {
+    customerId: parseInt(document.getElementById('customerId').value, 10),
+    serviceId: parseInt(document.getElementById('serviceId').value, 10),
+    weightKg: parseFloat(document.getElementById('weightKg').value),
+    notes: document.getElementById('notes').value.trim(),
+  };
+  try {
+    await api.post('/orders', payload);
+    showToast('Pesanan berhasil dibuat', 'success');
+    document.getElementById('orderForm').reset();
+    document.getElementById('estimatedTotal').value = '';
+    loadOrders();
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+});
+
+loadOptions();
+loadOrders();
+</script>
+</body>
+</html>
